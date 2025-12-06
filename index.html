@@ -1,0 +1,817 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sky Jumper - The 500 Point Champion</title>
+    <!-- Dependencies: Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght=400;700&display=swap" rel="stylesheet">
+    <!-- Tone.js for Music and Sound Effects -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        /* CSS Styling: Ensures 1980x1080 aspect ratio scaling and mobile responsiveness */
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            background-color: #e0f2fe; /* Light Cyan/Blue background */
+            font-family: 'Fredoka', sans-serif;
+            overflow: hidden;
+        }
+
+        #game-container {
+            /* Defines the target aspect ratio (approx. 1080/1980) for the content area */
+            aspect-ratio: 1080 / 1980;
+            width: 100%;
+            max-width: 420px;
+            height: 100vh;
+            max-height: 800px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+            border-radius: 20px;
+            overflow: hidden;
+            border: 10px solid #0ea5e9; /* Professional blue border */
+            position: relative;
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(to top, #7dd3fc, #38bdf8); /* Gradient Sky blue */
+        }
+
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px;
+            color: white;
+            text-shadow: 2px 2px 5px rgba(0, 0, 0, 0.9);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 1.5rem;
+            font-weight: 700;
+            pointer-events: none;
+            z-index: 5;
+        }
+
+        /* Modal/Message Box Styling */
+        .modal {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.3s;
+        }
+
+        .modal.active {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        .modal-content {
+            background: linear-gradient(135deg, #ffffff, #f0f9ff);
+            padding: 20px 40px; 
+            border-radius: 25px;
+            text-align: center;
+            color: #0c4a6e;
+            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.7);
+            max-width: 90%;
+            border: 4px solid #0ea5e9;
+        }
+
+        .modal-title {
+            font-size: 3rem;
+            margin-bottom: 8px;
+            color: #0ea5e9;
+        }
+
+        .modal-text {
+            font-size: 1.1rem;
+            margin-bottom: 20px;
+            line-height: 1.5;
+            text-align: left;
+        }
+
+        .btn-start {
+            background-color: #38bdf8;
+            color: white;
+            border: none;
+            padding: 14px 40px;
+            border-radius: 50px;
+            font-size: 1.4rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background-color 0.2s, transform 0.1s, box-shadow 0.2s;
+            box-shadow: 0 6px #0ea5e9;
+        }
+
+        .btn-start:hover { background-color: #7dd3fc; }
+        .btn-start:active { transform: translateY(3px); box-shadow: 0 3px #0ea5e9; }
+
+        .game-over .modal-title { color: #f87171; }
+        .game-win .modal-title { color: #facc15; }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <!-- Canvas for the game graphics -->
+        <canvas id="gameCanvas"></canvas>
+
+        <!-- UI Overlay for Score -->
+        <div id="ui-overlay">
+            <span id="score-display">Score: 0</span>
+            <span id="best-score">Best: 0</span>
+        </div>
+
+        <!-- Initial/Game Over Modal -->
+        <div id="game-modal" class="modal active">
+            <div class="modal-content">
+                <h1 class="modal-title" id="modal-title">Sky Jumper: The 500 Point Ascent</h1>
+                <p class="modal-text" id="modal-text">
+                    Your goal is to reach **500 points** without falling!
+                    <br><br>
+                    <strong>Controls:</strong>
+                    <ul>
+                        <li>1. **Move:** **Swipe Left/Right** (or use Arrow Keys) while jumping.</li>
+                        <li>2. **Jump:** Automatic upon landing.</li>
+                    </ul>
+                    <br>
+                    <strong>Rock Effects:</strong> (70% are special obstacles!)
+                    <ul>
+                        <li>**Green Rock (Standard):** Safe landing. ($\mathbf{+10}$ Pts)</li>
+                        <li>**Red Rock (Boost)::** Jumps $2 \times$ faster. ($\mathbf{+20}$ Pts)</li>
+                        <li>**Yellow Rock (Moving):** These rocks move side-to-side.</li>
+                        <li>**Gray Rock (Breakable):** Disappears after one use.</li>
+                    </ul>
+                </p>
+                <button class="btn-start" id="start-button">Start Ascent</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Game Setup and Initialization ---
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gameContainer = document.getElementById('game-container');
+        const scoreDisplay = document.getElementById('score-display');
+        const bestScoreDisplay = document.getElementById('best-score');
+        const gameModal = document.getElementById('game-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalText = document.getElementById('modal-text');
+        const startButton = document.getElementById('start-button');
+
+        // Internal Game Dimensions (Fixed for physics calculations)
+        const GAME_W = 400;
+        const GAME_H = 733;
+
+        // Core Physics and Game Constants 
+        const GRAVITY = 0.55;
+        const PLAYER_SIZE = 30;
+        const MAX_HORIZONTAL_SPEED = 7; 
+        const HORIZONTAL_ACCELERATION = 1.0; 
+        const HORIZONTAL_FRICTION = 0.92; 
+        const INITIAL_JUMP_VELOCITY = -18; 
+        const PLATFORM_SPACING_Y = 85; 
+        const SCORE_PER_PLATFORM = 10;
+        const MAX_SCORE = 500; 
+        const SCROLL_THRESHOLD = 250; 
+        const MAX_GEN_HEIGHT = MAX_SCORE * 50; 
+
+        // Game State Variables
+        let gameState = 'start';
+        let score = 0;
+        let bestScore = localStorage.getItem('skyJumperBestScore') || 0;
+        let player = {};
+        let platforms = [];
+        let cameraY = 0; 
+        let keys = { left: false, right: false };
+        let touchStart = 0;
+        let balloons = [];
+        let animationFrameId = null; // To track and manage the main loop
+
+        // --- Sound and Music Setup (Tone.js) ---
+
+        let musicLoop = null;
+        let jumpSynth = null;
+        let bgMusic = null;
+
+        /**
+         * Initializes audio components.
+         */
+        function initAudio() {
+            // Synth for background music
+            bgMusic = new Tone.PolySynth(Tone.Synth, {
+                oscillator: { type: 'triangle' },
+                envelope: {
+                    attack: 0.02,
+                    decay: 0.1,
+                    sustain: 0.5,
+                    release: 0.2
+                }
+            }).toDestination();
+            bgMusic.volume.value = -12; // Keep it in the background
+
+            // Synth for jump/hit sound effect (a simple pluck/bloop)
+            jumpSynth = new Tone.MembraneSynth({
+                pitchDecay: 0.05,
+                octaves: 2,
+                envelope: {
+                    attack: 0.001,
+                    decay: 0.4,
+                    sustain: 0.01,
+                    release: 0.5,
+                    attackCurve: "exponential"
+                }
+            }).toDestination();
+            jumpSynth.volume.value = -5;
+        
+            // Upbeat, simple background music pattern (A Major Arpeggio)
+            const notes = ["A4", "C#5", "E5", "A5", "E5", "C#5"];
+            let noteIndex = 0;
+
+            musicLoop = new Tone.Loop(time => {
+                const note = notes[noteIndex % notes.length];
+                bgMusic.triggerAttackRelease(note, "8n", time);
+                noteIndex++;
+            }, "8n"); // Do NOT start here
+            
+            Tone.Transport.bpm.value = 140; // Set tempo
+        }
+
+        /**
+         * Plays the jump sound effect.
+         */
+        function playJumpSFX() {
+            jumpSynth.triggerAttackRelease("C4", "16n");
+        }
+
+        /**
+         * Starts audio context and background music loop.
+         */
+        async function startMusic() {
+            // Crucial: Start the audio context and transport on user interaction
+            if (Tone.context.state !== 'running') {
+                await Tone.start();
+            }
+            if (Tone.Transport.state !== 'started') {
+                 Tone.Transport.start();
+                 musicLoop.start(0);
+            }
+        }
+        
+        /**
+         * Stops all Tone.js audio when the game ends.
+         */
+        function stopMusic() {
+            if (Tone.Transport.state === 'started') {
+                 Tone.Transport.stop();
+            }
+        }
+
+
+        // --- Balloon Class and Logic ---
+
+        const balloonColors = ['#f87171', '#facc15', '#4ade80', '#60a5fa', '#a78bfa', '#f472b6'];
+
+        class Balloon {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = Math.random() * 10 + 15; // 15 to 25
+                this.color = balloonColors[Math.floor(Math.random() * balloonColors.length)];
+                this.vy = -(Math.random() * 0.5 + 0.5); // Slow upward float
+                this.stringLength = 50;
+                this.vx = Math.random() * 1 - 0.5; // Slight horizontal drift
+            }
+
+            update() {
+                this.y += this.vy;
+                this.x += this.vx;
+            }
+
+            draw() {
+                // Draw String
+                ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(this.x, this.y + this.radius);
+                ctx.lineTo(this.x + 0.1, this.y + this.radius + this.stringLength);
+                ctx.stroke();
+
+                // Draw Balloon Body
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.ellipse(this.x, this.y, this.radius, this.radius * 1.3, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw highlight
+                ctx.fillStyle = 'rgba(255,255,255,0.4)';
+                ctx.beginPath();
+                ctx.ellipse(this.x - this.radius * 0.5, this.y - this.radius * 0.5, this.radius * 0.4, this.radius * 0.6, 0.5, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function createBalloons() {
+            balloons = [];
+            // Spawn balloons just below the screen
+            for (let i = 0; i < 25; i++) { 
+                const x = Math.random() * GAME_W;
+                const y = GAME_H + Math.random() * 100; 
+                balloons.push(new Balloon(x, y));
+            }
+        }
+
+        // --- Utility Functions ---
+
+        /**
+         * Resizes the canvas to match the container while maintaining aspect ratio.
+         */
+        function resizeCanvas() {
+            canvas.width = GAME_W;
+            canvas.height = GAME_H;
+
+            const containerWidth = gameContainer.clientWidth;
+            const containerHeight = gameContainer.clientHeight;
+            const scaleX = containerWidth / GAME_W;
+            const scaleY = containerHeight / GAME_H;
+            const scale = Math.min(scaleX, scaleY);
+
+            // Apply scaling transformation
+            canvas.style.transform = `scale(${scale})`;
+            canvas.style.transformOrigin = 'center';
+            canvas.style.width = `${GAME_W}px`;
+            canvas.style.height = `${GAME_H}px`;
+        }
+
+        window.addEventListener('resize', resizeCanvas);
+
+
+        // --- Game Object Initialization ---
+
+        function initPlayer() {
+            player = {
+                x: GAME_W / 2,
+                y: GAME_H - 100,
+                vx: 0,
+                vy: 0,
+                width: PLAYER_SIZE,
+                height: PLAYER_SIZE,
+                onPlatform: false,
+                color: '#4f46e5' // Character color
+            };
+        }
+
+        /**
+         * Creates a new platform object with randomized position and type.
+         */
+        function createPlatform(y) {
+            const width = Math.random() * (90 - 40) + 40;
+            let x;
+            if (y > GAME_H - PLATFORM_SPACING_Y) {
+                 x = GAME_W / 2 - width / 2; // Center the starting platform
+            } else {
+                 x = Math.random() * (GAME_W - width * 1.5) + width * 0.25;
+            }
+
+            let type;
+            const r = Math.random();
+            
+            // 70% obstacle probability
+            if (r < 0.20) {
+                type = 'boost'; 
+            } else if (r < 0.50) {
+                type = 'moving'; 
+            } else if (r < 0.70) {
+                type = 'breakable'; 
+            } else {
+                type = 'static'; // Green (30% chance)
+            }
+
+            return {
+                x: x,
+                y: y,
+                width: width,
+                height: 15,
+                type: type,
+                moveDir: Math.random() < 0.5 ? 1 : -1,
+                moveSpeed: Math.random() * 1.8 + 0.7, 
+                moveRange: 80,
+                initialX: x,
+                id: Date.now() + Math.random(),
+                scored: false,
+            };
+        }
+
+        function initPlatforms() {
+            platforms = [];
+            platforms.push(createPlatform(GAME_H - 50)); // The first platform
+
+            let currentY = GAME_H - 50 - PLATFORM_SPACING_Y;
+
+            // Generate initial batch of platforms (deep initial fill)
+            while (currentY > -GAME_H * 2) { 
+                platforms.push(createPlatform(currentY));
+                currentY -= Math.random() * (PLATFORM_SPACING_Y - 45) + 45; 
+            }
+        }
+
+        // --- Drawing and Rendering ---
+
+        function drawPlayer() {
+            const p = player;
+            ctx.beginPath();
+            ctx.fillStyle = p.color;
+            ctx.arc(p.x, p.y - p.height / 2, p.width / 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Simple facial features
+            ctx.fillStyle = 'white';
+            ctx.beginPath();
+            ctx.arc(p.x - 7, p.y - p.height + 10, 5, 0, Math.PI * 2);
+            ctx.arc(p.x + 7, p.y - p.height + 10, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(p.x - 7, p.y - p.height + 10, 2, 0, Math.PI * 2);
+            ctx.arc(p.x + 7, p.y - p.height + 10, 2, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.arc(p.x, p.y - p.height + 20, 8, 0, Math.PI, false); // Smile
+            ctx.stroke();
+        }
+
+        function drawPlatform(p) {
+            let topColor, rockColor;
+
+            switch (p.type) {
+                case 'moving':
+                    topColor = '#facc15'; // Yellow
+                    rockColor = '#92400e';
+                    break;
+                case 'boost':
+                    topColor = '#f87171'; // Red (2x Jump)
+                    rockColor = '#b91c1c';
+                    break;
+                case 'breakable':
+                    topColor = '#9ca3af'; // Gray (Obstacle)
+                    rockColor = '#4b5563';
+                    break;
+                case 'static':
+                default:
+                    topColor = '#10b981'; // Green (Standard)
+                    rockColor = '#365314';
+            }
+            
+            // Draw rock base
+            ctx.fillStyle = rockColor;
+            ctx.fillRect(p.x, p.y, p.width, p.height);
+
+            // Draw grass/colored top indicator
+            ctx.fillStyle = topColor;
+            ctx.beginPath();
+            ctx.moveTo(p.x, p.y);
+            ctx.lineTo(p.x + p.width, p.y);
+            ctx.lineTo(p.x + p.width, p.y + p.height / 3);
+            ctx.lineTo(p.x, p.y + p.height / 3);
+            ctx.closePath();
+            ctx.fill();
+        }
+
+        function render() {
+            ctx.clearRect(0, 0, GAME_W, GAME_H);
+
+            if (gameState === 'win') {
+                // Draw balloons in the win state
+                balloons.forEach(b => b.draw());
+            }
+
+            // Apply camera scroll (Camera tracks the character)
+            ctx.save();
+            ctx.translate(0, cameraY);
+
+            platforms.forEach(drawPlatform);
+            drawPlayer();
+
+            ctx.restore();
+        }
+
+        // --- Game Logic Update ---
+
+        function updatePlatforms() {
+            platforms.forEach(p => {
+                if (p.type === 'moving') {
+                    p.x += p.moveDir * p.moveSpeed;
+                    
+                    if (p.x < p.initialX - p.moveRange || p.x + p.width > p.initialX + p.moveRange) {
+                        p.moveDir *= -1;
+                        p.x = Math.max(p.initialX - p.moveRange, Math.min(p.x, p.initialX + p.moveRange - p.width));
+                    }
+                }
+            });
+        }
+
+        function updatePlayer() {
+            // 1. Apply physics (Vertical movement)
+            player.vy += GRAVITY;
+            player.y += player.vy;
+
+            // 2. Horizontal Movement Update (SMOOTHER movement)
+            if (!player.onPlatform) {
+                 if (keys.left) {
+                    player.vx -= HORIZONTAL_ACCELERATION;
+                } else if (keys.right) {
+                    player.vx += HORIZONTAL_ACCELERATION;
+                } else {
+                    player.vx *= HORIZONTAL_FRICTION;
+                }
+                
+                player.vx = Math.max(-MAX_HORIZONTAL_SPEED, Math.min(player.vx, MAX_HORIZONTAL_SPEED));
+            } else {
+                player.vx = 0;
+            }
+            
+            player.x += player.vx;
+
+            // 3. Horizontal boundaries
+            if (player.x - player.width / 2 < 0) {
+                player.x = player.width / 2;
+                player.vx = 0; 
+            } else if (player.x + player.width / 2 > GAME_W) {
+                player.x = GAME_W - player.width / 2;
+                player.vx = 0; 
+            }
+
+            // 4. Camera Scroll
+            const playerScreenY = player.y + cameraY;
+            if (playerScreenY < SCROLL_THRESHOLD) {
+                const scrollAmount = SCROLL_THRESHOLD - playerScreenY;
+                cameraY += scrollAmount;
+            }
+
+            // 5. Collision Detection (Landing)
+            let landed = false;
+            let platformToRemove = null;
+
+            platforms.forEach(p => {
+                const playerBottom = player.y + player.height / 2;
+                
+                if (
+                    player.vy > 0 && // Only check for collision when falling
+                    playerBottom <= p.y + player.vy && 
+                    playerBottom >= p.y &&
+                    player.x + player.width / 2 > p.x &&
+                    player.x - player.width / 2 < p.x + p.width
+                ) {
+                    // Successful Landing
+                    player.y = p.y - player.height / 2;
+                    
+                    player.vx = 0; 
+
+                    let scoreBonus = SCORE_PER_PLATFORM;
+                    let jumpMultiplier = 1;
+
+                    if (p.type === 'boost') {
+                        jumpMultiplier = 2;
+                        scoreBonus = SCORE_PER_PLATFORM * 2; 
+                    } else if (p.type === 'breakable') {
+                        platformToRemove = p; 
+                    }
+
+                    player.vy = INITIAL_JUMP_VELOCITY * jumpMultiplier;
+                    playJumpSFX(); // Play sound effect on successful landing
+
+                    // Score Increment (only once per platform)
+                    if (!p.scored) {
+                        score += scoreBonus;
+                        p.scored = true;
+                        scoreDisplay.textContent = `Score: ${score}`;
+
+                        if (score >= MAX_SCORE) {
+                            gameState = 'win';
+                            endGame();
+                        }
+                    }
+                    landed = true;
+                }
+            });
+            player.onPlatform = landed;
+
+            // Remove breakable platform
+            if (platformToRemove) {
+                 platforms = platforms.filter(p => p.id !== platformToRemove.id);
+            }
+
+
+            // 6. Game Over (Falling below the screen)
+            if (player.y + player.height / 2 > GAME_H - cameraY) {
+                gameState = 'gameover';
+                endGame();
+                return;
+            }
+
+            // 7. Dynamic Platform Generation/Cleanup
+            if (platforms.length > 0) {
+                platforms = platforms.filter(p => p.y + cameraY > -100);
+
+                const highestPlatform = platforms.reduce((max, p) => p.y < max.y ? p : max, platforms[0]);
+
+                if (highestPlatform.y + cameraY > -PLATFORM_SPACING_Y * 2) {
+                    let currentY = highestPlatform.y;
+                    
+                    for(let i = 0; i < 15; i++) { 
+                        currentY -= Math.random() * (PLATFORM_SPACING_Y - 45) + 45;
+                        
+                        if (-currentY < MAX_GEN_HEIGHT) { 
+                             platforms.push(createPlatform(currentY));
+                        } else if (-currentY > MAX_GEN_HEIGHT) {
+                            break; 
+                        }
+                    }
+                }
+            }
+        }
+
+        /**
+         * Update logic specifically for the win state (moving balloons).
+         */
+        function updateWinState() {
+             balloons.forEach(b => b.update());
+             // Remove balloons that have floated off the top of the screen
+             balloons = balloons.filter(b => b.y < GAME_H + b.radius + b.stringLength);
+             if (balloons.length < 10) { // Keep replenishing the balloons
+                 createBalloons();
+             }
+        }
+
+        // --- Input Handlers (Keyboard and Touch/Swipe) ---
+
+        function handleKeyDown(e) {
+            if (gameState !== 'playing') return;
+            if (e.key === 'ArrowLeft' || e.key === 'a') {
+                keys.left = true;
+                keys.right = false;
+            } else if (e.key === 'ArrowRight' || e.key === 'd') {
+                keys.right = true;
+                keys.left = false;
+            }
+        }
+
+        function handleKeyUp(e) {
+            if (gameState !== 'playing') return;
+            if (e.key === 'ArrowLeft' || e.key === 'a') {
+                keys.left = false;
+            } else if (e.key === 'ArrowRight' || e.key === 'd') {
+                keys.right = false;
+            }
+        }
+
+        // Touchscreen Swipe Controls
+        canvas.addEventListener('touchstart', (e) => {
+            if (gameState !== 'playing') return;
+            touchStart = e.touches[0].clientX;
+            e.preventDefault();
+        });
+
+        canvas.addEventListener('touchmove', (e) => {
+             if (gameState !== 'playing') return;
+             const touchCurrent = e.touches[0].clientX;
+             const deltaX = touchCurrent - touchStart;
+
+             if (deltaX < -20) { 
+                 keys.left = true;
+                 keys.right = false;
+             } else if (deltaX > 20) { 
+                 keys.right = true;
+                 keys.left = false;
+             } else {
+                 keys.left = false;
+                 keys.right = false;
+             }
+             e.preventDefault();
+        });
+
+        canvas.addEventListener('touchend', () => {
+             if (gameState !== 'playing') return;
+             keys.left = false;
+             keys.right = false;
+        });
+
+        document.addEventListener('keydown', handleKeyDown);
+        document.addEventListener('keyup', handleKeyUp);
+
+
+        // --- Game Flow Control ---
+
+        function startGame() {
+            stopMusic(); // Ensure music stops if restarting from game over
+            gameModal.classList.remove('active', 'game-win', 'game-over');
+            gameState = 'playing';
+            balloons = []; // Clear balloons
+
+            score = 0;
+            cameraY = 0;
+            scoreDisplay.textContent = `Score: 0`;
+            
+            bestScore = localStorage.getItem('skyJumperBestScore') || 0;
+            bestScoreDisplay.textContent = `Best: ${bestScore}`;
+
+            initPlayer();
+            initPlatforms();
+            player.vy = INITIAL_JUMP_VELOCITY; 
+
+            // If an animation frame is already running, cancel it before starting a new game
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            // Start the game loop
+            gameLoop(); 
+        }
+
+        function endGame() {
+            stopMusic(); // Stop music when game ends
+
+            // Update and save Best Score
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('skyJumperBestScore', bestScore);
+            }
+
+            let title, message;
+            if (gameState === 'win') {
+                // Win Text
+                title = "REAL CHAMPION!";
+                message = `You made it past 500! Congratulations! Your final score: ${score}.`;
+                gameModal.classList.add('game-win');
+                createBalloons(); // Start generating balloons for the visual effect
+            } else {
+                // Game Over Text
+                title = "GAME OVER: FALLEN";
+                message = `You Fall, come back stronger! The sky is waiting! Your end score: ${score}. Best Score: ${bestScore}.`; 
+                gameModal.classList.add('game-over');
+            }
+
+            modalTitle.textContent = title;
+            modalText.innerHTML = message;
+            startButton.textContent = "Restart Ascent"; 
+
+            gameModal.classList.add('active');
+        }
+
+        // Event listener for the start/restart button
+        startButton.addEventListener('click', async () => {
+            // Await the music start on click to guarantee browser audio context initiation
+            await startMusic(); 
+            startGame();
+        });
+
+
+        // --- Main Game Loop ---
+
+        function gameLoop() {
+            if (gameState === 'playing') {
+                updatePlatforms();
+                updatePlayer();
+                render();
+            } else if (gameState === 'win') {
+                updateWinState();
+                render();
+            }
+            
+            // Request the next frame regardless of the state, unless the game explicitly stops the loop
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Initial setup on window load
+        window.onload = () => {
+            resizeCanvas();
+            bestScore = localStorage.getItem('skyJumperBestScore') || 0;
+            bestScoreDisplay.textContent = `Best: ${bestScore}`;
+            initAudio(); // Initialize audio components 
+            // Start the loop once on load to handle initial rendering and the 'win' state balloon animation
+            if (!animationFrameId) {
+                gameLoop(); 
+            }
+        };
+
+    </script>
+</body>
+</html>
